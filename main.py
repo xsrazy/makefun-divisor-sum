@@ -1,25 +1,42 @@
-from math import gcd, isqrt, prod
-from random import Random
-from pathlib import Path
-from functools import cache
+#!/usr/bin/env python3
+"""Sigma(X) for up to 128 integers below 2^62.
 
+Deterministic Miller-Rabin for 64-bit integers, small-factor peeling,
+a short Fermat pass for close factors, and Brent's variant of Pollard
+rho for everything else.  Standard library only.
+"""
+import os
+import random
+from math import gcd, isqrt
+
+RNG = random.Random(0x5EED1234)
 BASES = (2, 325, 9375, 28178, 450775, 9780504, 1795265022)
-SMALL = tuple(p for p in range(3, 258, 2)
-              if all(p % d for d in range(3, isqrt(p) + 1, 2)))
-SMALL_PRODUCT = prod(SMALL)
-rng = Random(42)
 
 
-@cache
-def prime(n):
-    if n < 2 or not n & 1:
-        return n == 2
+def small_primes(limit=251):
+    sieve = bytearray(b"\x01") * (limit + 1)
+    sieve[0:2] = b"\x00\x00"
+    for i in range(2, isqrt(limit) + 1):
+        if sieve[i]:
+            sieve[i * i :: i] = b"\x00" * len(sieve[i * i :: i])
+    return [i for i in range(3, limit + 1, 2) if sieve[i]]
+
+
+SMALL = small_primes()
+
+
+def is_prime(n):
+    if n < 2:
+        return False
+    for p in (2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37):
+        if n % p == 0:
+            return n == p
     d = n - 1
     s = (d & -d).bit_length() - 1
     d >>= s
     for a in BASES:
         a %= n
-        if not a:
+        if a == 0:
             continue
         x = pow(a, d, n)
         if x == 1 or x == n - 1:
@@ -33,22 +50,36 @@ def prime(n):
     return True
 
 
-def split(n):
-    # Cheap shortcut for close factors.
-    a = isqrt(n) + 1
-    b2 = a * a - n
-    for _ in range(16):
+def fermat(n, steps=16):
+    """Return a factor when n = p*q with p, q close together."""
+    a = isqrt(n)
+    if a * a == n:
+        return a
+    a += 1
+    for _ in range(steps):
+        b2 = a * a - n
         b = isqrt(b2)
-        if b * b == b2 and 1 < a - b < n:
+        if b * b == b2 and a - b > 1:
             return a - b
-        b2 += 2 * a + 1
         a += 1
+    return None
 
+
+def brent_rho(n):
+    """One nontrivial factor of composite odd n (Brent, batched gcd).
+
+    Each power-of-two phase checkpoints x, advances r steps, then
+    walks r more accumulating the product of (x - y), taking one
+    gcd per batch of 128.  A/B timing on balanced semiprimes showed
+    this lagged-checkpoint form beats comparing against the phase
+    start directly, and a modular product beats a raw one.
+    """
+    randrange = RNG.randrange
     while True:
-        y = rng.randrange(1, n)
-        c = rng.randrange(1, n)
-        r = 1
-        g = 1
+        y = randrange(1, n)
+        c = randrange(1, n)
+        g = r = q = 1
+        x = ys = 0
         while g == 1 and r <= 131072:
             x = y
             for _ in range(r):
@@ -56,71 +87,74 @@ def split(n):
             k = 0
             while k < r and g == 1:
                 ys = y
-                q = 1
-                m = min(128, r - k)
-                for _ in range(m):
+                step = r - k
+                if step > 128:
+                    step = 128
+                for _ in range(step):
                     y = (y * y + c) % n
                     q = q * (x - y) % n
                 g = gcd(q, n)
-                k += m
+                k += step
             r <<= 1
         if g == n:
-            for _ in range(m):
+            g = 1
+            while g == 1:
                 ys = (ys * ys + c) % n
                 g = gcd(x - ys, n)
-                if g > 1:
-                    break
         if 1 < g < n:
             return g
+        # Degenerate polynomial or runaway r: retry with fresh values.
 
 
-@cache
-def factors(n):
+def factor(n, out):
     if n == 1:
-        return ()
-    if prime(n):
-        return (n,)
-    r = isqrt(n)
-    if r * r == n:
-        return factors(r) * 2
-    d = split(n)
-    return factors(d) + factors(n // d)
+        return
+    if is_prime(n):
+        out[n] = out.get(n, 0) + 1
+        return
+    d = fermat(n) or brent_rho(n)
+    factor(d, out)
+    factor(n // d, out)
 
 
-@cache
-def sigma(n):
-    result = 1
-    shift = (n & -n).bit_length() - 1
-    n >>= shift
-    result = (2 << shift) - 1
-    if gcd(n, SMALL_PRODUCT) > 1:
-        for p in SMALL:
-            if n % p == 0:
-                term = power = 1
-                while n % p == 0:
-                    n //= p
-                    power *= p
-                    term += power
-                result *= term
-            if n == 1:
-                return result
-    counts = {}
-    for p in factors(n):
-        counts[p] = counts.get(p, 0) + 1
-    for p, e in counts.items():
-        result *= (p ** (e + 1) - 1) // (p - 1)
-    return result
+def sigma(x):
+    fac = {}
+    twos = (x & -x).bit_length() - 1
+    if twos:
+        fac[2] = twos
+        x >>= twos
+    for p in SMALL:
+        if p * p > x:
+            break
+        while x % p == 0:
+            fac[p] = fac.get(p, 0) + 1
+            x //= p
+    if x > 1:
+        factor(x, fac)
+    total = 1
+    for p, e in fac.items():
+        total *= (pow(p, e + 1) - 1) // (p - 1)
+    return total
 
 
 def main():
-    src = next(Path('/input').glob('*.in'))
-    data = list(map(int, src.read_bytes().split()))
-    dst = Path('/output') / (src.stem + '.out')
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(''.join(f'{sigma(x)}\n' for x in data[1:1 + data[0]]),
-                   encoding='ascii')
-    dst.chmod(0o644)
+    names = sorted(f for f in os.listdir("/input") if f.endswith(".in"))
+    name = names[0]
+    with open(os.path.join("/input", name)) as fh:
+        nums = [int(t) for t in fh.read().split()]
+    values = nums[1 : 1 + nums[0]]
+    cache = {}
+    lines = []
+    for v in values:
+        if v not in cache:
+            cache[v] = sigma(v)
+        lines.append(str(cache[v]))
+    os.makedirs("/output", exist_ok=True)
+    out_path = os.path.join("/output", name[:-3] + ".out")
+    with open(out_path, "w") as fh:
+        fh.write("\n".join(lines) + "\n")
+    os.chmod(out_path, 0o644)
 
 
-if __name__ == '__main__':
+if __name__ == "__main__":
     main()

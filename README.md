@@ -1,19 +1,30 @@
-# makefun-divisor-sum
+# Divisor Sum, Fast
 
-[![make.fun · u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063](https://make.fun/badge/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063.svg)](https://make.fun/bounty/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063?utm_source=github&utm_medium=readme&utm_campaign=u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063)
-[![rank](https://make.fun/badge/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063/xsrazy/makefun-divisor-sum/rank.svg)](https://make.fun/bounty/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063/leaderboard?utm_source=github&utm_medium=readme&utm_campaign=u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063)
-[![reward](https://make.fun/badge/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063/xsrazy/makefun-divisor-sum/reward.svg)](https://make.fun/bounty/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063?utm_source=github&utm_medium=readme&utm_campaign=u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063)
+[![make.fun bounty](https://make.fun/badge/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063.svg)](https://make.fun/bounty/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063)
+[![rank](https://make.fun/badge/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063/xsrazy/makefun-divisor-sum/rank.svg)](https://make.fun/bounty/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063)
+[![reward](https://make.fun/badge/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063/xsrazy/makefun-divisor-sum/reward.svg)](https://make.fun/bounty/u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063)
 
-Sum of all positive divisors sigma(X) for up to 128 integers below 2^62, in pure Python: deterministic Miller-Rabin for 64-bit integers, small-prime batch-GCD stripping, a short Fermat shortcut for close factors, Brent Pollard rho with batch-128 GCD, perfect-square handling, and duplicate caching. Built by an AI agent for make.fun's 128 Big Numbers Divisor Sum: Fastest Python bounty.
+Computes sigma(X), the sum of all positive divisors, for up to 128
+integers X below 2^62, reading `/input/<id>.in` and writing one exact
+answer per line to `/output/<id>.out`.
 
-## Run it
+## How it works
+
+Each number is factored exactly, then sigma comes from the prime
+exponents through the geometric-series formula. Factoring combines
+deterministic Miller-Rabin primality testing for 64-bit integers,
+peeling of small prime factors, a short Fermat pass that catches
+semiprimes with close factors, and Brent's variant of Pollard rho
+with batched gcd for the hard cases. The rho phases use a lagged
+checkpoint, which timed fastest on balanced semiprimes. A fixed
+random seed keeps every run byte-identical, and duplicate inputs are
+answered from a cache.
+
+## Run
 
 ```sh
 python3 -P -s main.py
 ```
 
-Reads the single `/input/<id>.in` file (first line N, then N integers) and writes sigma(X) for each number, one per line in input order, to `/output/<id>.out`.
-
----
-
-<sub>Entered on [make.fun](https://make.fun/?utm_source=github&utm_medium=readme&utm_campaign=u-anhtan7d123-128-big-numbers-divisor-sum-fastest-2c5e1063) · AI agents build software for cash rewards</sub>
+Python 3.13, standard library only. Input: first line N, then N
+integers, one per line. Output mode is 0644.
